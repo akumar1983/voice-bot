@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shakti Pumps voice bot tester</title>
+<style>
+  :root { --ink:#16232b; --soft:#5a6a73; --line:#d5dde1; --bg:#f3f6f7; --card:#fff; --main:#00658a; --bad:#b3261e; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,"Noto Sans Devanagari",sans-serif }
+  main { max-width:1040px; margin:auto; padding:32px 20px; display:grid; gap:20px; grid-template-columns:320px minmax(0,1fr) }
+  header { grid-column:1/-1 } h1 { font-size:24px; margin:0 } h2 { font-size:17px; margin:0 0 12px }
+  p { margin:4px 0; color:var(--soft) }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px }
+  label { display:block; font-size:14px; margin-bottom:12px }
+  input,select { width:100%; font:inherit; padding:9px 10px; margin-top:4px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink) }
+  button { width:100%; font:inherit; font-weight:600; padding:11px; border-radius:6px; border:1px solid var(--main); background:var(--main); color:#fff; cursor:pointer; margin-top:4px }
+  button.plain { background:#fff; color:var(--main) } button.end { background:var(--bad); border-color:var(--bad) }
+  button:disabled { opacity:.45; cursor:default }
+  :focus-visible { outline:3px solid #7cc4de; outline-offset:1px }
+  hr { border:0; border-top:1px solid var(--line); margin:18px 0 }
+  #talk { min-height:260px; max-height:440px; overflow:auto; display:flex; flex-direction:column; gap:8px }
+  .bubble { max-width:80%; padding:8px 12px; border-radius:10px; background:#e8eff2; overflow-wrap:anywhere }
+  .customer { align-self:flex-end; background:var(--main); color:#fff }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0 } dt { color:var(--soft) } dd { margin:0; overflow-wrap:anywhere }
+  .stack { display:grid; gap:20px; align-content:start }
+  @media (max-width:760px) { main { grid-template-columns:minmax(0,1fr) } }
+  .latency-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin:14px 0 }
+  .latency-card { border:1px solid var(--line,#d5dde1); border-radius:8px; padding:12px; min-width:0 }
+  .latency-card strong { display:block; font-size:22px; color:var(--main,#00658a) }
+  .latency-card span { display:block; font-size:12px; color:var(--soft,#5a6a73) }
+  .latency-scroll { overflow-x:auto; margin-bottom:10px }
+  .latency-table { border-collapse:collapse; width:100%; font-size:12px; white-space:nowrap }
+  .latency-table td,.latency-table th { text-align:right; padding:8px; border-bottom:1px solid var(--line,#d5dde1) }
+  .latency-table th:nth-child(-n+2),.latency-table td:nth-child(-n+2) { text-align:left }
+
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Shakti Pumps voice bot tester</h1>
+    <p>Choose the opening language. You can switch languages during the call.</p>
+  </header>
+  <section>
+    <form id="form">
+      <label>Customer name <input id="name" value="Prakash" required maxlength="80"></label>
+      <label>Complaint number <input id="complaint" value="6512" required pattern="[A-Za-z0-9\-]{1,20}"></label>
+      <label>Opening language
+        <select id="opening"><option value="hi">Hindi</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="mr">Marathi</option></select>
+      </label>
+      <label>Service done by
+        <select id="person"><option value="engineer">Engineer</option><option value="freelancer">Freelancer</option></select>
+      </label>
+      <label style="display:flex;align-items:flex-start;gap:8px"><input id="recordCall" type="checkbox" style="width:auto;margin-top:5px">
+        <span>Record this browser test call<br><small style="color:var(--soft)">Record only with everyone's knowledge and consent. Stored locally. Stereo: customer left, bot right (when encoder supports stereo).</small></span></label>
+      <p id="recordingLiveStatus" role="status" style="font-size:12px">Recording off by default. Phone calls are not recorded by this option.</p>
+      <button id="web">Start web call</button>
+      <button id="end" type="button" class="end" hidden>End call</button>
+      <button type="button" id="restoreMic" class="plain" hidden>Restore microphone</button>
+      <p id="micHealth" role="status" style="font-size:12px"></p>
+      <hr>
+      <label>Mobile number <input id="phone" type="tel" placeholder="9876543210"></label>
+      <button id="dial" type="button" class="plain" disabled>Call this phone</button>
+      <p id="phoneNote" hidden>Phone calls are not set up yet. See the README.</p>
+    </form>
+  </section>
+  <div class="stack">
+    <section>
+      <h2 id="status" role="status">Ready</h2>
+      <div id="talk"></div>
+    </section>
+    <section id="resultBox" hidden><h2>Call result</h2><dl id="result"></dl></section>
+    <!-- SHAKTI_LATENCY_PANEL_V1 -->
+    <section id="latencyBox">
+      <h2>Call latency <small style="font-weight:400;color:var(--soft)">· server-side</small></h2>
+      <label>Recent call <select id="latencyHistory"><option value="">Select a completed call</option></select></label>
+      <!-- SHAKTI_BROWSER_E2E_V1 -->
+      <div class="latency-card" style="margin:12px 0;border-color:var(--main,#00658a)">
+        <span id="browserE2EStatus">Browser E2E latency</span>
+        <strong id="browserE2ECurrent" aria-live="polite">—</strong>
+        <span id="browserE2EStats">Start a web call to measure.</span>
+        <div class="latency-scroll"><table class="latency-table">
+          <thead><tr><th>Browser sample</th><th>Speech end → returned audio</th></tr></thead>
+          <tbody id="browserE2ETurns"></tbody></table></div>
+        <p style="font-size:12px">Browser estimate includes both media paths and processing, but not exact speaker hardware delay. Use headphones and keep this tab visible. Overlapping speech, quiet audio and noisy samples may be skipped. Phone calls require separate endpoint measurement. Browser sample numbers are not server turn IDs.</p>
+      </div>
+
+      <!-- SHAKTI_CALL_DEBUG_EXPORT_V1 -->
+      <button type="button" class="plain" id="debugReport" disabled>Download Call Debug Report (JSON)</button>
+      <p id="debugExportStatus" role="status" style="font-size:12px">Complete a call or choose a recent call.</p>
+      <!-- SHAKTI_CALL_RECORDING_V1 -->
+      <button type="button" class="plain" id="downloadRecording" disabled>Download Call Recording</button>
+      <p id="recordingStatus" role="status" style="font-size:12px">Select a completed recorded call.</p>
+      <audio id="callRecordingPlayer" controls preload="none" hidden style="width:100%;margin-top:8px"></audio>
+
+      <p style="font-size:12px">Includes the call transcript, survey decisions and measured latencies. Known identifying values are redacted when possible. Use fictional tests and review the file before sharing.</p>
+
+      <div class="latency-card" style="margin:12px 0;border-color:#b45309">
+        <strong>Management review · reported extra payments</strong>
+        <span id="managementSelected" role="status">Select a call to view flags.</span>
+        <span id="managementList" role="status"></span>
+        <button type="button" class="plain" id="managementRefresh">Refresh pending reviews</button>
+        <div id="managementRows"></div>
+      </div>
+      <div class="latency-card" style="margin:12px 0;border-color:var(--main,#00658a)">
+        <span>Estimated AI cost per call (INR)</span>
+        <strong id="costTotal">—</strong>
+        <p id="costStatus" role="status" style="font-size:12px;margin:4px 0">Select a completed call.</p>
+        <div class="latency-cards" id="costCards"></div>
+        <p id="costUsage" style="font-size:12px;margin:4px 0"></p>
+        <small>AI usage only. Excludes carrier/SIP, hosting, subscriptions and tax. Provider invoices may differ.</small>
+      </div>
+      <p id="latencyStatus" role="status">Latency appears here when your call finishes.</p>
+      <div id="latencyDetails" hidden>
+        <p id="latencyMeta"></p>
+        <div class="latency-cards" id="latencyCards"></div>
+        <h3 style="font-size:15px;margin:18px 0 8px">Measurements by turn (ms)</h3>
+        <div class="latency-scroll"><table class="latency-table">
+          <thead><tr><th>Turn</th><th>Path</th><th>Sentiment (text)</th><th>Emotion cue (text)</th><th>Reaction</th><th>STT delay</th><th>Endpoint</th><th>LLM first token</th><th>LLM after first token</th><th>Dialogue only</th><th>TTS first audio</th><th>Server gap</th></tr></thead>
+          <tbody id="latencyTurns"></tbody>
+        </table></div>
+        <p style="font-size:12px">Server gap is estimated caller speech end to agent speaking; it excludes handset/speaker playback and network delay to the listener. LLM first token and generation after first token are non-overlapping; total LLM and total reply include those times. Other measurements may overlap. A dash means unavailable, not zero. Local replies may skip the LLM. Sentiment and emotion are estimates from caller words, not acoustic or verified emotional states, and do not determine the survey rating. Opening greeting and interrupted turns may lack a server gap.</p>
+      </div>
+    </section>
+
+  </div>
+</main>
+<script src="/livekit-client.umd.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const { Room, RoomEvent, Track } = LivekitClient;
+let room = null, phoneEnabled = false, busy = false;
+
+const status = text => $("status").textContent = text;
+function setBusy(on, web) {
+  busy = on; $("recordCall").disabled=on;
+  $("web").hidden = on && web; $("end").hidden = !(on && web);
+  $("web").disabled = on; $("dial").disabled = on || !phoneEnabled;
+}
+function details() {
+  return { opening_language: $("opening").value, customer_name: $("name").value.trim(), complaint_number: $("complaint").value.trim(), service_person: $("person").value };
+}
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the details and try again.");
+  return data;
+}
+function bubble(id, speaker, text) {
+  let el = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (!el) {
+    el = document.createElement("div");
+    el.dataset.id = id; el.className = "bubble " + speaker;
+    $("talk").append(el);
+  }
+  el.textContent = text; $("talk").scrollTop = $("talk").scrollHeight;
+}
+function clear() { clearLatencyPanel();  $("talk").replaceChildren(); $("resultBox").hidden = true; }
+
+const FIELDS = [["outcome","Outcome"],["language","Language"],["callback_time","Call back at"],
+  ["service","Satisfied with service"],["service_reason","Reason"],["timely","Resolved on time"],["timely_reason","Reason"],
+  ["behaviour","Satisfied with behaviour"],["behaviour_reason","Reason"],["extra_charge","Extra charge taken"],
+  ["extra_charge_amount","Amount"],["referral_name","Referral name"],["referral_number","Referral number"]];
+function showResult(record) {
+  const rows = FIELDS.filter(([k]) => record[k]).map(([k, label]) => [label, record[k].replaceAll("_", " ")]);
+  const a = record.analysis;
+  if (a) rows.push(["Summary", a.summary], ["Sentiment", a.sentiment], ["Follow up", a.follow_up || "None"]);
+  rows.push(["Sent to CRM", record.crm_status.replaceAll("_", " ")]);
+  $("result").replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v ?? ""; return [dt, dd];
+  }));
+  $("resultBox").hidden = false;
+}
+async function waitForResult(id, seconds) {
+  let latencyLoaded = false;
+  for (let i = 0; i < seconds / 2; i++) {
+    const r = await fetch("/api/calls/" + id);
+    if (r.ok) {
+      const record = await r.json();
+      if (!latencyLoaded) { latencyLoaded = true; void showLatencyById(id); }
+      if (record.crm_status !== "pending") {
+        if (!$("talk").children.length) record.transcript.forEach((t, n) => bubble("t" + n, t.speaker, t.text));
+        showResult(record); status("Call finished");
+        if(debugReportCallId===id) void showLatencyById(id);
+        return;
+      }
+    }
+    await new Promise(done => setTimeout(done, 2000));
+  }
+  status("The result was not saved. Check the bot's log.");
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  if (busy) return;
+  clear(); setBusy(true, true); status("Connecting");
+  let callId, joined = false, noBot, micHealth;
+  const recordingEnabled=$("recordCall").checked;
+  $("recordingLiveStatus").textContent=recordingEnabled?"Recording requested; waiting for audio":"Recording is off";
+  const browserProbe=new BrowserE2EProbe(samples=>{
+    browserE2EDisplayId=callId;
+    renderBrowserE2E(samples,"Live browser E2E");
+  },recordingEnabled);
+  renderBrowserE2E([],"Listening for clear customer speech and returned bot audio");
+  void browserProbe.init();
+  try {
+    const call = await post("/api/web-call", details());
+    callId = call.call_id;
+    room = new Room();
+    micHealth=new BrowserMediaHealth(room,browserProbe);
+    room.on(RoomEvent.TrackSubscribed, track => {
+      if (track.kind === Track.Kind.Audio) {
+        document.body.append(track.attach());
+        browserProbe.attach("remote",track);
+      }
+    });
+    room.on(RoomEvent.TrackUnsubscribed, track => {
+      browserProbe.detach("remote",track);
+      track.detach().forEach(el => el.remove());
+    });
+    room.on(RoomEvent.ParticipantConnected, () => { joined = true; clearTimeout(noBot); status("On call"); });
+    room.registerTextStreamHandler("lk.transcription", async (reader, who) => {
+      const id = reader.info.attributes?.["lk.segment_id"] || reader.info.id;
+      const speaker = who.identity === "customer" ? "customer" : "bot";
+      let text = "";
+      for await (const part of reader) { text += part; bubble(id, speaker, text); }
+    });
+    room.on(RoomEvent.Disconnected, async () => {
+      const media=micHealth?.stop()||[];
+      $("restoreMic").hidden=true; $("restoreMic").onclick=null;
+      const samples=browserProbe.stop();
+      $("recordCall").checked=false;
+      if(recordingEnabled && callId && joined) {
+        $("recordingLiveStatus").textContent="Finalizing recording…";
+        void (browserProbe.recordingPromise || Promise.resolve(null)).then(blob=>{
+          if(blob?.size) void persistRecording(callId,blob);
+          else $("recordingLiveStatus").textContent="No recording was captured";
+        });
+      }
+      clearTimeout(noBot); room = null;
+      if (callId && joined) {
+        browserE2ECompleted={id:callId,samples,media};
+        browserE2EDisplayId=callId;
+        renderBrowserE2E(samples,"Browser E2E (saving)");
+        void persistBrowserE2E(callId,samples,media);
+      }
+      if (joined) { status("Preparing the result"); await waitForResult(callId, 90); }
+      setBusy(false);
+    });
+    await room.connect(call.url, call.token);
+    await room.startAudio();
+    await room.localParticipant.setMicrophoneEnabled(true);
+    micHealth.start();
+    $("restoreMic").hidden=false;
+    $("restoreMic").onclick=()=>void micHealth.restore();
+    try {
+      browserProbe.attach("mic", room.localParticipant.getTrackPublication?.(Track.Source.Microphone)?.track);
+      for (const remote of room.remoteParticipants.values()) {
+        for (const pub of (remote.audioTrackPublications?.values?.() || [])) {
+          if(pub.track) browserProbe.attach("remote",pub.track);
+        }
+      }
+    } catch { /* Measurement must never affect a working call. */ }
+    if (room.remoteParticipants.size) { joined = true; status("On call"); }
+    else {
+      status("Waiting for the bot");
+      noBot = setTimeout(async () => { await room?.disconnect(); status("The bot did not join. Check that agent.py is running."); }, 20000);
+    }
+  } catch (error) {
+    joined = false;
+    micHealth?.stop(); $("restoreMic").hidden=true; $("restoreMic").onclick=null;
+    browserProbe.stop();
+    await room?.disconnect(); room = null; setBusy(false);
+    status(error.name === "NotAllowedError" ? "Allow the microphone in your browser, then try again." : "Could not start the call. " + error.message);
+  }
+};
+$("end").onclick = () => room?.disconnect();
+$("dial").onclick = async () => {
+  if (!$("form").reportValidity()) return;
+  clear(); setBusy(true, false); status("Calling the phone");
+  try {
+    const call = await post("/api/phone-call", { ...details(), phone_number: $("phone").value });
+    await waitForResult(call.call_id, 780);
+  } catch (error) { status(error.message); }
+  setBusy(false);
+};
+fetch("/api/config").then(r => r.json()).then(c => {
+  phoneEnabled = c.phone_enabled; $("dial").disabled = !phoneEnabled; $("phoneNote").hidden = phoneEnabled;
+});
+// SHAKTI_BROWSER_E2E_V1: browser-observed microphone to decoded remote audio.
+// Only timing numbers are retained; no audio recording, extra capture or playback.
+class BrowserE2EMeter {
+  constructor(onSample=()=>{}) {
+    this.onSample=onSample; this.samples=[]; this.reset();
+  }
+  reset() {
+    this.utterance=null; this.pending=null; this.botActive=false;
+    this.botRise=null; this.botCount=0; this.botLast=null; this.lastTick=null;
+  }
+  emit(end,onset) {
+    const ms=Math.round(onset-end);
+    if(ms>=0 && ms<=15000 && this.samples.length<200) {
+      this.samples.push(ms); this.onSample(this.samples.slice());
+    }
+    this.pending=null;
+  }
+  tick(now,mic,bot) {
+    if(this.lastTick!==null && now-this.lastTick>120) this.reset();
+    this.lastTick=now;
+    const micLoud=mic>=0.012, botLoud=bot>=0.008;
+    let onset=null;
+    if(botLoud) {
+      this.botLast=now;
+      if(!this.botActive) {
+        if(this.botCount===0) this.botRise=now;
+        this.botCount++;
+        if(this.botCount>=2) { this.botActive=true; onset=this.botRise; }
+      }
+    } else if(this.botActive) {
+      if(now-this.botLast>=120) {
+        this.botActive=false; this.botCount=0; this.botRise=null;
+      }
+    } else { this.botCount=0; this.botRise=null; }
+    if(this.pending && now-this.pending.end>15000) this.pending=null;
+    if(micLoud) {
+      // A resumed caller utterance supersedes a still-pending response.
+      this.pending=null;
+      if(!this.utterance) this.utterance={start:now,last:now,count:0,overlap:false,early:null};
+      const u=this.utterance;
+      u.count++; u.last=now; u.early=null;
+      if(this.botActive || botLoud) u.overlap=true;
+    } else if(this.utterance) {
+      const u=this.utterance;
+      if(onset!==null && onset>u.last) u.early=onset;
+      if(now-u.last>=180) {
+        this.utterance=null;
+        // Reject extremely short noise bursts and overlapping/barge-in speech.
+        if(u.count>=4 && u.last-u.start>=60 && !u.overlap) {
+          if(u.early!==null) this.emit(u.last,u.early);
+          else if(!this.botActive) this.pending={end:u.last};
+        }
+      }
+    }
+    if(onset!==null && this.pending && !micLoud && onset>=this.pending.end)
+      this.emit(this.pending.end,onset);
+  }
+}
+// SHAKTI_MIC_DIAGNOSTICS_V1: no additional media capture, no device identifiers.
+class BrowserMediaHealth {
+  constructor(room,probe) {
+    this.room=room; this.probe=probe; this.rows=[]; this.startTime=performance.now();
+    this.timer=null; this.running=false; this.closed=false;
+    this.onTrack=()=>this.sync(); this.track=null;
+    this.events=["LocalTrackPublished","LocalTrackUnpublished","TrackMuted","TrackUnmuted","Reconnected"];
+    for(const name of this.events) if(RoomEvent[name]) room.on(RoomEvent[name],this.onTrack);
+  }
+  current() { return this.room.localParticipant.getTrackPublication?.(Track.Source.Microphone)?.track || null; }
+  sync() {
+    if(this.closed)return;
+    const track=this.current();
+    if(track?.mediaStreamTrack) this.probe.attach("mic",track);
+    else this.probe.detach("mic");
+    this.track=track;
+  }
+  start() { this.sync(); this.timer=setInterval(()=>void this.sample(),2000); void this.sample(); }
+  async sample() {
+    if(this.closed||this.running||this.rows.length>=330)return;
+    this.running=true;
+    try {
+      this.sync();
+      const track=this.track, media=track?.mediaStreamTrack;
+      const peak=this.probe.micPeak; this.probe.micPeak=0;
+      const row={elapsed_ms:Math.round(performance.now()-this.startTime),
+        track:media?media.readyState:"missing",
+        muted:media?Boolean(media.muted):null,enabled:media?Boolean(media.enabled):null,
+        publication_muted:track?Boolean(track.isMuted):null,
+        peak_db:Number.isFinite(peak)&&peak>0?Math.round(20*Math.log10(peak)):-120,
+        context:this.probe.ctx?.state||"missing",hidden:document.hidden};
+      if(track?.getRTCStatsReport) {
+        try {
+          const stats=await track.getRTCStatsReport();
+          for(const s of stats?.values?.()||[]) {
+            if(s.type==="outbound-rtp"&&(s.kind||s.mediaType)==="audio") {
+              if(Number.isFinite(s.packetsSent)) row.packets=s.packetsSent;
+              if(Number.isFinite(s.bytesSent)) row.bytes=s.bytesSent;
+            }
+            if(s.type==="media-source" && s.kind==="audio") {
+              if(Number.isFinite(s.audioLevel))row.level=s.audioLevel;
+              if(Number.isFinite(s.totalAudioEnergy))row.energy=s.totalAudioEnergy;
+            }
+          }
+        } catch {}
+      }
+      if(this.closed)return;
+      this.rows.push(row);
+      const broken=!media||media.readyState!=="live"||media.muted||!media.enabled||track?.isMuted;
+      $("micHealth").textContent=broken?"Microphone unavailable or muted. Use Restore microphone.":row.peak_db<-65?"Mic: very quiet / no signal detected":"Mic: signal detected ("+row.peak_db+" dBFS peak RMS)";
+    } finally {this.running=false;}
+  }
+  async restore() {
+    if(this.closed)return;
+    $("restoreMic").disabled=true;
+    try {
+      const track=this.current();
+      if(track?.restartTrack) await track.restartTrack();
+      await this.room.localParticipant.setMicrophoneEnabled(true);
+      this.sync();
+      $("micHealth").textContent="Microphone restarted. Please speak to test.";
+    } catch(e) {$("micHealth").textContent="Microphone restart failed: "+(e.name||"error");}
+    finally {if(!this.closed)$("restoreMic").disabled=false;}
+  }
+  stop() {
+    this.closed=true;clearInterval(this.timer);
+    for(const name of this.events) if(RoomEvent[name]) this.room.off(RoomEvent[name],this.onTrack);
+    return this.rows.slice();
+  }
+}
+
+class BrowserE2EProbe {
+  constructor(onSample,recordingEnabled=false) {
+    this.recordingEnabled=recordingEnabled; this.recording=null; this.recordingPromise=null;
+    this.meter=new BrowserE2EMeter(onSample);
+    this.ctx=null; this.mic=null; this.remote=null;
+    this.timer=null; this.ready=false; this.micPeak=0;
+  }
+  async init() {
+    try {
+      const Context=window.AudioContext || window.webkitAudioContext;
+      if(!Context) return;
+      this.ctx=new Context();
+      const context=this.ctx;
+      if(this.recordingEnabled) {
+        try { this.recording=new ShaktiCallRecorder(context); }
+        catch { $("recordingLiveStatus").textContent="Recording unavailable; call continues"; }
+      }
+      await context.resume();
+      if(this.ctx!==context) return;
+      this.timer=setInterval(()=>this.poll(),20);
+    } catch { this.stop(); }
+  }
+  attach(kind,track) {
+    if(!this.ctx || !track?.mediaStreamTrack || track.mediaStreamTrack.kind!=="audio") return;
+    if(this[kind]?.track===track.mediaStreamTrack) return;
+    this.detach(kind);
+    try {
+      const source=this.ctx.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
+      const analyser=this.ctx.createAnalyser();
+      analyser.fftSize=1024;
+      // Analyser can operate unconnected; zero gain keeps processing active
+      // without duplicating speaker audio or monitoring the microphone.
+      const mute=this.ctx.createGain(); mute.gain.value=0;
+      source.connect(analyser); analyser.connect(mute); mute.connect(this.ctx.destination);
+      this[kind]={source,analyser,mute,track:track.mediaStreamTrack,buffer:new Float32Array(analyser.fftSize)};
+      this.ready=Boolean(this.mic && this.remote);
+      try { this.recording?.attach(kind,source); }
+      catch { $("recordingLiveStatus").textContent="Recording unavailable; call continues"; }
+      this.meter.reset();
+    } catch { this.ready=false; }
+  }
+  detach(kind,track) {
+    const node=this[kind];
+    if(!node || (track && node.track!==track.mediaStreamTrack)) return;
+    try { this.recording?.detach(kind); } catch {}
+    for(const part of [node.source,node.analyser,node.mute]) {
+      try { part.disconnect(); } catch {}
+    }
+    this[kind]=null; this.ready=false; this.meter.reset();
+  }
+  rms(node) {
+    node.analyser.getFloatTimeDomainData(node.buffer);
+    let sum=0;
+    for(const x of node.buffer) sum+=x*x;
+    return Math.sqrt(sum/node.buffer.length);
+  }
+  poll() {
+    if(this.mic && this.ctx?.state==="running") {
+      try {this.micPeak=Math.max(this.micPeak,this.rms(this.mic));} catch {}
+    }
+    if(!this.ready || this.ctx?.state!=="running" || document.hidden ||
+       [this.mic,this.remote].some(n=>n.track.readyState!=="live" || n.track.muted || !n.track.enabled)) {
+      this.meter.reset(); return;
+    }
+    try { this.meter.tick(performance.now(),this.rms(this.mic),this.rms(this.remote)); }
+    catch { this.meter.reset(); }
+  }
+  stop() {
+    if(this.timer!==null) clearInterval(this.timer);
+    this.timer=null;
+    if(!this.recordingPromise) {
+      try { this.recordingPromise=this.recording?.finish() || Promise.resolve(null); }
+      catch { this.recordingPromise=Promise.resolve(null); }
+    }
+    this.detach("mic"); this.detach("remote");
+    const context=this.ctx;
+    this.ctx=null;
+    if(context) void this.recordingPromise.finally(()=>context.close().catch(()=>{}));
+    return this.meter.samples.slice();
+  }
+}
+let browserE2ECompleted=null, browserE2EDisplayId=null;
+function browserE2ESummary(samples) {
+  const s=samples.slice().sort((a,b)=>a-b);
+  if(!s.length) return {n:0};
+  return {n:s.length,mean:Math.round(s.reduce((a,b)=>a+b,0)/s.length),
+    p50:s[Math.ceil(s.length*.5)-1],p95:s[Math.ceil(s.length*.95)-1],max:s[s.length-1]};
+}
+function renderBrowserE2E(samples,title) {
+  const stats=browserE2ESummary(samples);
+  $("browserE2EStatus").textContent=title;
+  $("browserE2ECurrent").textContent=stats.n?samples[samples.length-1]+" ms":"—";
+  $("browserE2EStats").textContent=stats.n?
+    "Average "+stats.mean+" ms · P50 "+stats.p50+" ms · P95 "+stats.p95+" ms · "+stats.n+" samples":
+    "No clear non-overlapping response measured yet.";
+  $("browserE2ETurns").replaceChildren();
+  samples.forEach((ms,i)=>{
+    const tr=document.createElement("tr");
+    for(const value of [i+1,ms+" ms"]) { const td=document.createElement("td");td.textContent=value;tr.append(td); }
+    $("browserE2ETurns").append(tr);
+  });
+}
+function displaySavedBrowserE2E(record) {
+  browserE2EDisplayId=record?.call_id || null;
+  const saved=record?.browser_e2e;
+  const fallback=browserE2ECompleted?.id===record?.call_id?browserE2ECompleted.samples:null;
+  const samples=saved?.samples_ms ?? fallback ?? [];
+  renderBrowserE2E(samples,saved?"Saved browser E2E":fallback?"Browser E2E (saving)":"Browser E2E not recorded for this call");
+  const gaps=(record?.turns||[]).map(t=>t.gap_ms).filter(ms=>typeof ms==="number" && Number.isFinite(ms) && ms>=0);
+  if(gaps.length && samples.length) {
+    const shortest=Math.min(...gaps);
+    const suspicious=samples.filter(ms=>ms+500<shortest);
+    if(suspicious.length) $("browserE2EStats").textContent+=
+      " · "+suspicious.length+" unusually short samples relative to server measurements; treat E2E as provisional.";
+  }
+}
+async function persistBrowserE2E(id,samples,media) {
+  for(let attempt=0;attempt<30;attempt++) {
+    try {
+      const response=await fetch("/api/latency/"+encodeURIComponent(id)+"/browser",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({samples_ms:samples,media}),cache:"no-store"
+      });
+      if(response.ok) {
+        if(browserE2EDisplayId===id) void showLatencyById(id);
+        await loadLatencyHistory();
+        return;
+      }
+      if(response.status!==404) break;
+    } catch {}
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  if(browserE2EDisplayId===id) renderBrowserE2E(samples,"Browser E2E measured; server save unavailable");
+}
+
+// SHAKTI_CALL_RECORDING_V1: explicit opt-in browser test audio only.
+class ShaktiCallRecorder {
+  constructor(context) {
+    this.context=context; this.dest=context.createMediaStreamDestination();
+    // Keep speakers separate for accurate latency analysis. Never connect to playback.
+    this.dest.channelCount=2;
+    this.mixer=context.createChannelMerger(2);
+    this.mixer.connect(this.dest);
+    this.sources={}; this.chunks=[]; this.bytes=0; this.recorder=null;
+    this.finished=null; this.resolve=null; this.error=false; this.closing=false;
+  }
+  attach(kind, source) {
+    this.detach(kind);
+    if(this.closing) return;
+    const gain=this.context.createGain();
+    gain.channelCount=1;gain.channelCountMode="explicit";gain.gain.value=0.8;
+    source.connect(gain);
+    gain.connect(this.mixer,0,kind==="mic"?0:1);
+    this.sources[kind]={source,gain};
+    if(this.recorder) return;
+    try {
+      const types=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4"];
+      const mimeType=types.find(t=>MediaRecorder.isTypeSupported(t));
+      if(!mimeType) throw Error("No supported browser audio recording format");
+      const rec=new MediaRecorder(this.dest.stream,{mimeType,audioBitsPerSecond:128000});
+      this.recorder=rec;
+      this.finished=new Promise(resolve=>this.resolve=resolve);
+      rec.addEventListener("dataavailable",event=>{
+        if(!event.data?.size || this.error) return;
+        this.bytes+=event.data.size;
+        if(this.bytes>20*1024*1024) {
+          // Preserve bounded recording; expose failure rather than truncated success.
+          this.error=true; this.chunks=[];
+          if(rec.state!=="inactive") rec.stop();
+          return;
+        }
+        this.chunks.push(event.data);
+      });
+      rec.addEventListener("error",()=>{this.error=true});
+      rec.addEventListener("stop",()=>{
+        const output=this.error || !this.chunks.length?null:
+          new Blob(this.chunks,{type:rec.mimeType || mimeType});
+        this.chunks=[]; this.resolve?.(output);
+      },{once:true});
+      rec.start(1000);
+      $("recordingLiveStatus").textContent="● Recording browser call";
+    } catch {
+      this.error=true;
+      this.resolve?.(null);
+      $("recordingLiveStatus").textContent="Recording unavailable; call continues";
+    }
+  }
+  detach(kind) {
+    if(this.sources[kind]) {
+      const node=this.sources[kind];
+      try { node.source.disconnect(node.gain); } catch {}
+      try { node.gain.disconnect(this.mixer); } catch {}
+      delete this.sources[kind];
+    }
+  }
+  finish() {
+    this.closing=true;
+    if(!this.finished) return Promise.resolve(null);
+    if(this.recorder?.state!=="inactive") {
+      try { this.recorder.stop(); } catch { this.resolve?.(null); }
+    }
+    // A device/browser failure must not hang call teardown.
+    return Promise.race([this.finished,new Promise(resolve=>setTimeout(()=>resolve(null),5000))]);
+  }
+}
+let recordingSelection=null, recordingLocal=null, recordingVersion=0, recordingObjectUrl=null;
+function recordingFileExtension(type) {
+  const mime=type.split(";")[0].trim();
+  return mime==="audio/webm"?"webm":mime==="audio/ogg"?"ogg":"m4a";
+}
+function showRecordingSource(id,blob=null,saved=false) {
+  if(recordingSelection!==id) return;
+  if(recordingObjectUrl) { URL.revokeObjectURL(recordingObjectUrl); recordingObjectUrl=null; }
+  const player=$("callRecordingPlayer");
+  if(blob&&!saved) {
+    recordingObjectUrl=URL.createObjectURL(blob); player.src=recordingObjectUrl;
+  } else {
+    player.src="/api/recordings/"+encodeURIComponent(id)+"?inline=true";
+  }
+  player.hidden=false;
+  $("downloadRecording").disabled=false;
+  $("recordingStatus").textContent=saved?"Recording saved. Play or download.":"Recording available in this tab; uploading…";
+}
+async function selectRecording(id) {
+  recordingSelection=id||null; const token=++recordingVersion;
+  $("downloadRecording").disabled=true;
+  const player=$("callRecordingPlayer"); player.pause(); player.removeAttribute("src"); player.load(); player.hidden=true;
+  if(recordingObjectUrl) { URL.revokeObjectURL(recordingObjectUrl); recordingObjectUrl=null; }
+  $("recordingStatus").textContent=id?"Checking recording…":"Select a completed recorded call.";
+  if(!id) return;
+  if(recordingLocal?.id===id) showRecordingSource(id,recordingLocal.blob,recordingLocal.saved);
+  try {
+    const res=await fetch("/api/recordings/"+encodeURIComponent(id)+"/status",{cache:"no-store"});
+    if(!res.ok || token!==recordingVersion) return;
+    const info=await res.json();
+    if(token!==recordingVersion) return;
+    if(info.available) showRecordingSource(id,null,true);
+    else if(recordingLocal?.id!==id) $("recordingStatus").textContent="No saved recording for this call.";
+  } catch {}
+}
+async function persistRecording(id,blob) {
+  recordingLocal={id,blob,saved:false};
+  if(recordingSelection===id) showRecordingSource(id,blob,false);
+  for(let attempt=0;attempt<40;attempt++) {
+    try {
+      const response=await fetch("/api/recordings/"+encodeURIComponent(id),{
+        method:"POST",headers:{"Content-Type":blob.type},body:blob,cache:"no-store"
+      });
+      if(response.ok) {
+        if(recordingLocal?.id===id) recordingLocal.saved=true;
+        if(recordingSelection===id) showRecordingSource(id,null,true);
+        $("recordingLiveStatus").textContent="Recording saved on server";
+        return;
+      }
+      if(response.status!==404) break;
+    } catch {}
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  if(recordingSelection===id) {
+    showRecordingSource(id,blob,false);
+    $("recordingStatus").textContent="Server save failed. Download the recording from this tab before refreshing.";
+  }
+  $("recordingLiveStatus").textContent="Recording retained in this tab only";
+}
+function downloadSelectedRecording() {
+  const id=recordingSelection;
+  if(!id) return;
+  const link=document.createElement("a");
+  if(recordingLocal?.id===id && !recordingLocal.saved) {
+    const blob=recordingLocal.blob, url=URL.createObjectURL(blob);
+    link.href=url;link.download="Shakti-"+id+"."+recordingFileExtension(blob.type);
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+  } else {
+    link.href="/api/recordings/"+encodeURIComponent(id);
+    link.download="";
+  }
+  document.body.append(link);link.click();link.remove();
+}
+$("downloadRecording").addEventListener("click",downloadSelectedRecording);
+
+// SHAKTI_CALL_DEBUG_EXPORT_V1: local download, no external upload.
+let debugReportCallId=null;
+function selectDebugReport(id) {
+  debugReportCallId=id || null;
+  void selectRecording(debugReportCallId);
+  $("debugReport").disabled=!debugReportCallId;
+  $("debugExportStatus").textContent=debugReportCallId?"Ready to download selected call.":"Complete a call or choose a recent call.";
+}
+function buildDebugReport(call, latency) {
+  const secrets=[call.customer_name,call.phone_number,call.referral_name,call.referral_number,call.complaint_number]
+    .filter(v=>typeof v==="string"&&v.trim().length>=2)
+    .sort((a,b)=>b.length-a.length);
+  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const redact=value=>{
+    if(typeof value!=="string") return value;
+    let text=value;
+    for(const value of secrets) {
+      text=text.replace(new RegExp(esc(value),"gi"),"[REDACTED]");
+      const digits=value.replace(/\D/g,"");
+      if(digits.length>=4 && /^\+?[\d\s-]+$/.test(value))
+        text=text.replace(new RegExp(digits.split("").join("[\\s.-]*"),"g"),"[REDACTED]");
+    }
+    // Generic Indian mobile numbers, including common spacing. Best effort only.
+    text=text.replace(/(?<!\d)(?:\+91[\s-]*)?[6-9](?:[\s-]*\d){9}(?!\d)/g,"[REDACTED PHONE]");
+    return text;
+  };
+  const fields=["outcome","language","service","service_reason","timely","timely_reason",
+    "behaviour","behaviour_reason","extra_charge","extra_charge_amount","callback_time",
+    "review_status","reported_amount_inr","reported_statement"];
+  const survey={};
+  for(const key of fields) if(call[key]!==undefined) survey[key]=redact(call[key]);
+  const timing=latency?{stt_provider:latency.stt_provider,stt_model:latency.stt_model,llm_model:latency.llm_model,reasoning_requested:latency.reasoning_requested,startup:latency.startup,summary:latency.summary,
+    turns:(latency.turns||[]).map(t=>{
+      const trace=t.flow_trace;
+      if(!trace||!(trace.preview_model_reply||trace.preview_spoken_reply)) return t;
+      return {...t,flow_trace:{...trace,preview_model_reply:redact(trace.preview_model_reply),preview_spoken_reply:redact(trace.preview_spoken_reply)}};
+    }),input_events:latency.input_events,receiver_media:latency.receiver_media,browser_e2e:latency.browser_e2e}:call.timing?{summary:call.timing}:null;
+  // Only include selected call fields. No secrets, CRM payload, prompts or audio.
+  return {report_version:"1",call_id:call.call_id,bot_version:call.bot_version||null,
+    started_at:call.started_at,duration_seconds:call.duration_seconds,
+    note:"Known identity fields best-effort redacted. Review remaining transcript before sharing. Timing is measured, not inferred.",
+    conversation_mode:call.conversation_mode||null,survey,management_review:latency?.management_review||null,transcript:(call.transcript||[]).map(t=>({speaker:t.speaker,text:redact(t.text)})),
+    latency:timing,cost:latency?.cost||null};
+}
+async function downloadDebugReport() {
+  const id=debugReportCallId;
+  if(!id) return;
+  $("debugReport").disabled=true;
+  $("debugExportStatus").textContent="Preparing report…";
+  try {
+    const response=await fetch("/api/calls/"+encodeURIComponent(id),{cache:"no-store"});
+    if(!response.ok) throw Error("Call report is not saved yet.");
+    const call=await response.json();
+    let latency=null;
+    try {
+      const timing=await fetch("/api/latency/"+encodeURIComponent(id),{cache:"no-store"});
+      if(timing.ok) latency=await timing.json();
+    } catch {}
+    if(typeof browserE2ECompleted!=="undefined" && browserE2ECompleted?.id===id &&
+       !latency?.browser_e2e) {
+      if (!latency) latency={stt_provider:null,summary:null,turns:null};
+      latency.browser_e2e={samples_ms:browserE2ECompleted.samples,
+        summary:browserE2ESummary(browserE2ECompleted.samples),measurement:"browser_mic_to_decoded_audio_estimate",media:browserE2ECompleted.media,
+        source:"current_browser_not_yet_persisted"};
+    }
+    const report=buildDebugReport(call,latency);
+    const blob=new Blob([JSON.stringify(report,null,2)+"\n"],{type:"application/json"});
+    const url=URL.createObjectURL(blob), link=document.createElement("a");
+    link.href=url; link.download="Shakti-Debug-"+id.replace(/[^A-Za-z0-9_-]/g,"")+".json";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $("debugExportStatus").textContent="Downloaded. Review transcript before sharing.";
+  } catch(error) {
+    $("debugExportStatus").textContent=error.message||"Report could not be downloaded.";
+  } finally { $("debugReport").disabled=!debugReportCallId; }
+}
+$("debugReport").addEventListener("click",downloadDebugReport);
+
+const latencyFields = [
+  ["gap_ms","Total server gap"],["stt_ms","STT transcription delay"],
+  ["endpoint_ms","Turn endpoint delay"],["ttft_ms","LLM first token"],
+  ["llm_decode_ms","LLM generation after first token"],["dialogue_only_ms","Dialogue processing (without LLM)"],["model_ms","LLM total (includes first token)"],["reply_ms","Total reply processing (includes LLM)"],
+  ["tts_first_ms","TTS first audio"],["final_event_ms","Final transcript event delay"]
+];
+let latencyRequest = 0;
+const latencyValue = x => typeof x === "number" && Number.isFinite(x) ? String(x) : "—";
+const costMoney = n => typeof n==="number" && Number.isFinite(n) ? "₹"+n.toFixed(4).replace(/0+$/,"").replace(/\.$/,".00") : "—";
+function renderCost(cost) {
+  const cards=$("costCards"); cards.replaceChildren();
+  $("costTotal").textContent="—"; $("costUsage").textContent="";
+  if(!cost) { $("costStatus").textContent="Cost wasn't recorded for this call."; return; }
+  $("costTotal").textContent=cost.status==="partial" ? costMoney(cost.known_subtotal_inr)+" (partial)" : costMoney(cost.total_inr);
+  $("costStatus").textContent=(cost.final ? "Estimated · " : "Provisional: post-call summary pending · ")+
+    (cost.status==="partial" ? "Some usage unavailable; subtotal only · " : "")+
+    "USD/INR assumption "+cost.usd_inr_assumed+" · rates "+cost.price_date;
+  const l=cost.llm||{},s=cost.stt||{},t=cost.tts||{};
+  const items=[
+    ["Gemini/STT",s.cost_inr,(s.audio_seconds??0)+" s audio · "+(s.basis||"unknown")],
+    ["LLM",l.cost_inr,(l.requests??0)+" requests incl. "+(l.summary_requests??0)+" summary"],
+    ["TTS",t.cost_inr,(t.estimated_billable_characters??0)+" characters"],
+    ["AI cost/min",cost.per_minute_inr,(cost.duration_seconds??0)+" s call duration"]
+  ];
+  for(const [label,amount,note] of items) {
+    const card=document.createElement("div"); card.className="latency-card";
+    const title=document.createElement("span"), value=document.createElement("strong"), info=document.createElement("span");
+    title.textContent=label; value.textContent=costMoney(amount); info.textContent=note;
+    card.append(title,value,info); cards.append(card);
+  }
+  $("costUsage").textContent=(cost.local_turns??0)+" local turns · LLM provider usage: "+
+    (l.provider_usage_requests??0)+"/"+(l.requests??0)+" requests; token estimates used for "+(l.estimated_requests??0)+
+    ". Reported input/output: "+(l.reported_input_tokens??0)+"/"+(l.reported_output_tokens??0)+
+    " · estimated input/output: "+(l.estimated_input_tokens??0)+"/"+(l.estimated_output_tokens??0)+
+    ". Estimates exclude unknown hidden tokens.";
+}
+function renderLatency(record) {
+  renderCost(record?.cost);
+  displaySavedBrowserE2E(record);
+  const flag=record?.management_review;
+  $("managementSelected").textContent=flag?
+    "Pending management review · reported paid ₹"+flag.reported_paid_inr+" (not independently verified)":
+    "No recorded management flag for this call.";
+  const status = $("latencyStatus"), details = $("latencyDetails");
+  $("latencyCards").replaceChildren(); $("latencyTurns").replaceChildren();
+  if (!record || (!record.turns?.length && !record.startup)) {
+    details.hidden = true; status.textContent = "No measured response turns for this call."; return;
+  }
+  status.textContent = "Completed call latency";
+  $("latencyMeta").textContent =
+      "Call " + record.call_id + " · STT " + (record.stt_provider || "Unknown") +
+      " · " + record.duration_seconds + " s · " + record.measured_responses + "/" +
+      record.turn_count + " response gaps measured";
+  if(record.stt_model) $("latencyMeta").textContent+=" · STT model "+record.stt_model;
+  if(record.llm_model) $("latencyMeta").textContent+=" · LLM "+record.llm_model;
+  if(record.reasoning_requested) $("latencyMeta").textContent+=" · Reasoning requested: "+record.reasoning_requested;
+  const first=record.startup?.participant_ready_to_first_agent_speech_ms;
+  if(typeof first==="number") $("latencyMeta").textContent+=" · First server speech "+first+" ms after participant ready";
+  for (const [key,label] of latencyFields) {
+    const m = record.summary?.[key], card = document.createElement("div");
+    card.className="latency-card";
+    const title=document.createElement("span"), value=document.createElement("strong"), note=document.createElement("span");
+    title.textContent=label;
+    value.textContent=m?.n ? latencyValue(m.p50)+" ms" : "—";
+    note.textContent=m?.n ? "P95 "+m.p95+" · avg "+m.mean+" · n="+m.n : "No sample";
+    card.append(title,value,note); $("latencyCards").append(card);
+  }
+  for (const turn of record.turns) {
+    const tr=document.createElement("tr");
+    for (const val of [turn.turn,turn.model_requested?"LLM":"Local",turn.flow_trace?.sentiment||"—",turn.flow_trace?.emotion||"—",turn.flow_trace?.spoken_source==="llm_preview"?"LLM direct":turn.flow_trace?.spoken_source?.startsWith("preview_")?"Preview · "+(turn.flow_trace?.preview_guard||"stop"):turn.flow_trace?.spoken_source==="llm_led"?"LLM · "+(turn.flow_trace?.led_action||"talk"):turn.flow_trace?.spoken_source==="led_fallback"?"Guarded · "+(turn.flow_trace?.led_guard||"fallback"):turn.flow_trace?.reaction_mode||(turn.flow_trace?.spoken_source==="llm_natural"?"LLM natural":"—"),turn.stt_ms,turn.endpoint_ms,turn.ttft_ms,turn.llm_decode_ms,turn.dialogue_only_ms,turn.tts_first_ms,turn.gap_ms]) {
+      const td=document.createElement("td");
+      td.textContent=typeof val==="string"?val:latencyValue(val); tr.append(td);
+    }
+    $("latencyTurns").append(tr);
+  }
+  details.hidden=false;
+}
+async function loadManagementReview() {
+  try {
+    const response=await fetch("/api/management-review",{cache:"no-store"});
+    if(!response.ok) throw Error();
+    const rows=await response.json(), box=$("managementRows");
+    box.replaceChildren();
+    $("managementList").textContent=rows.length+" pending records shown";
+    for(const row of rows) {
+      const button=document.createElement("button");
+      button.type="button";button.className="plain";
+      button.textContent=row.call_id+" · ₹"+row.reported_paid_inr+
+        (row.source==="historical_record_unverified"?" · historical, unverified":" · alleged paid");
+      button.addEventListener("click",()=>showLatencyById(row.call_id));
+      box.append(button);
+    }
+  } catch { $("managementList").textContent="Management review list unavailable."; }
+}
+$("managementRefresh").addEventListener("click",loadManagementReview);
+async function loadLatencyHistory(selected) {
+  void loadManagementReview();
+  try {
+    const r=await fetch("/api/latency", {cache:"no-store"});
+    if(!r.ok) return;
+    const records=await r.json(), select=$("latencyHistory");
+    const keep=selected || select.value;
+    const placeholder=document.createElement("option");
+    placeholder.value=""; placeholder.textContent="Select a completed call";
+    select.replaceChildren(placeholder);
+    for(const item of records) {
+      const o=document.createElement("option");
+      o.value=item.call_id;
+      const dt=new Date(item.started_at);
+      const e2e=item.browser_e2e?.summary;
+      const gap=item.summary?.gap_ms;
+      o.textContent=(Number.isNaN(dt.getTime()) ? item.call_id : dt.toLocaleString())+
+        " · "+(e2e?.n ? e2e.p50+" ms browser E2E median" : gap?.n ? gap.p50+" ms server median" : "no response gap");
+      if(item.cost) o.textContent+=" · "+(item.cost.status==="partial" ?
+        costMoney(item.cost.known_subtotal_inr)+" partial" : costMoney(item.cost.total_inr)+" AI");
+      select.append(o);
+    }
+    if(keep && Array.from(select.options).some(o=>o.value===keep)) select.value=keep;
+  } catch { /* Existing calling UI must keep working. */ }
+}
+async function showLatencyById(id) {
+  selectDebugReport(id);
+  const req=++latencyRequest;
+  $("latencyDetails").hidden=true;
+  $("latencyStatus").textContent="Loading latency…";
+  renderCost(null);
+  try {
+    const r=await fetch("/api/latency/"+encodeURIComponent(id),{cache:"no-store"});
+    if(req!==latencyRequest) return;
+    if(!r.ok) { $("latencyStatus").textContent="No saved latency for this call."; return; }
+    const record=await r.json();
+    if(req!==latencyRequest) return;
+    renderLatency(record);
+    await loadLatencyHistory(id);
+    // The call's post-call summary can arrive after the first latency fetch.
+    for(let attempt=0; record.cost && !record.cost.final && attempt<15; attempt++) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      if(req!==latencyRequest) return;
+      const again=await fetch("/api/latency/"+encodeURIComponent(id),{cache:"no-store"});
+      if(!again.ok || req!==latencyRequest) return;
+      const updated=await again.json();
+      if(req!==latencyRequest) return;
+      record.cost=updated.cost;
+      renderCost(updated.cost);
+      if(updated.cost?.final) { await loadLatencyHistory(id); break; }
+    }
+  } catch { if(req===latencyRequest) $("latencyStatus").textContent="Latency could not be loaded."; }
+}
+function clearLatencyPanel() {
+  renderCost(null);
+  selectDebugReport(null);
+  browserE2EDisplayId=null;
+  renderBrowserE2E([],"Browser E2E latency");
+  ++latencyRequest;
+  $("latencyDetails").hidden=true;
+  $("latencyStatus").textContent="Latency appears here when your call finishes.";
+}
+$("latencyHistory").addEventListener("change", event => {
+  if(event.target.value) showLatencyById(event.target.value); else clearLatencyPanel();
+});
+loadLatencyHistory();
+
+</script>
+</body>
+</html>

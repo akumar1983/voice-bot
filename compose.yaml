@@ -1,0 +1,64 @@
+# Everything the bot needs, on one server. setup.sh fills in the settings and starts this.
+#
+# All services share the server's own network, because calls use thousands of UDP ports.
+# Only https, LiveKit media and phone (SIP) ports listen for the outside world.
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  logging:
+    options: { max-size: 20m, max-file: "5" }
+
+x-app: &app
+  <<: *service
+  build: { context: ., network: host }
+  image: shakti-voice-bot
+  env_file: .env
+  volumes:
+    - calls:/app/data
+
+services:
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: redis-server --bind 127.0.0.1 --port 6390 --save "" --appendonly no
+
+  livekit:
+    <<: *service
+    image: livekit/livekit-server:v1.14.1
+    labels: { config: "${CONFIG_HASH:-}" }
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./generated/livekit.yaml:/etc/livekit.yaml:ro
+    depends_on: [redis]
+
+  phone:
+    <<: *service
+    image: livekit/sip:v1.29.0
+    labels: { config: "${CONFIG_HASH:-}" }
+    volumes:
+      - ./generated/sip.yaml:/sip/config.yaml:ro
+    depends_on: [redis, livekit]
+
+  bot:
+    <<: *app
+    command: python agent.py start
+    # Lets calls in progress finish before an update or restart.
+    stop_grace_period: 11m
+    depends_on: [livekit]
+
+  web:
+    <<: *app
+    command: python server.py
+    depends_on: [livekit]
+
+  https:
+    <<: *service
+    image: caddy:2
+    labels: { config: "${CONFIG_HASH:-}" }
+    volumes:
+      - ./generated/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+volumes:
+  calls:
+  certificates:
